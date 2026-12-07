@@ -1,12 +1,26 @@
-# Roadmap — template upstream
+# V2 roadmap — use V1 to build V2
 
-- [ ] Owner deploys template, configures branch rules and externally enforced budget, verifies OpenCode shell and one complete PR cycle.
-- [ ] Add robust smoke tests for the pinned OpenCode version and hosted-runner container.
-- [ ] Improve diagnostics and read-only ingestion of owner PR/CI feedback; avoid injection from untrusted comments.
-- [ ] Add independent budget gateway integration, provider usage reconciliation and owner-visible reporting.
-- [ ] Improve support for multiple language toolchains, dependencies and project test commands.
-- [ ] Improve control-plane proposal review/promotion ergonomics and verify provenance; never auto-promote.
-- [ ] Add reusable workflow releases and documented upstream synchronization for forks.
-- [ ] Add separately authorized experiment execution framework with scoped credentials and externally enforced limits; keep placeholder disabled until then.
+Work in small independently tested PRs. Each stage must demonstrate its acceptance gate before live promotion. Tests and prototypes may progress without live secrets. Do not implement everything in one run. Maintain `project/STATE.md` and preserve portable APIs.
 
-Pick one bounded task each run. Owner deployment and smoke-test results are external blockers, not something to invent. Until deployment, improve local test coverage or documentation.
+| Stage | Deliverable | Gate |
+|---|---|---|
+| P0 | Supervised OpenCode bootstrap with PR summary and feedback | Local suite, then owner-confirmed new-repo smoke test |
+| P1 | Pure deterministic risk classifier and operating modes | Table-driven fail-closed tests; no merge integration |
+| P2 | Immutable proposal identity, trusted verification evidence, approval and audit state machine | Reject stale/replayed/ambiguous authorizations; fake adapters |
+| P3 | Persistent budget reservations, reconciliation and external enforcement adapter | Atomic caps under concurrency, unknown usage halts, no real spend |
+| P4 | Independent review and trusted checks; dry-run merge controller | Test against changed tests, workflow proposals, malicious PR metadata and races |
+| P5 | Optional GitHub App adapter and low-risk auto-merge | Owner-reviewed permissions, branch rules, exact-head checks and sandbox repo dry run; explicit owner activation only |
+| P6 | Budget-driven scheduling, recovery and bounded retries | Simulated day/month resets, failures, contention, pause/resume; no busy loop |
+| P7 | Shared approval gateway core with durable database and fake transport | Multi-project isolation, single-use approval, audit and concurrency tests |
+| P8 | Telegram adapter (buttons, questions, notifications) | Mock webhook validation; owner enrollment and sandbox live test before use |
+| P9 | Optional SMS adapter and stronger high-risk confirmation | Verified inbound identity, replay protection; high-risk decisions require separate secure approval |
+| P10 | Packaging, upgrade/migration, documentation and privacy/security review | Rehearse migration/rollback; V1 projects continue unaffected |
+
+## Sequencing
+- Start P1 now. P0 live validation may occur in parallel, but do not claim completion from the owner's previous V1 run.
+- P1–P4 are offline or dry-run by default. A classifier or positive AI review alone never enables a merge.
+- P5 requires independently verified controls and explicit owner activation. Until then all PRs require human merge.
+- P7–P9 develop gateway code in `src/` with interfaces first. It may later be extracted into `autonomous-dev-gateway` with a versioned protocol; no separate live service yet.
+- At every stage keep security-sensitive changes inert until separately promoted. Paid research is a separate, later integration and remains disabled by default.
+
+See `docs/V2_DESIGN.md` for design boundaries and `docs/V2_ACCEPTANCE.md` for tests and release gates.
