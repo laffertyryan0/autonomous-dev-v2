@@ -11,7 +11,7 @@ A separate project that uses the working V1 OpenCode development loop to build a
 ## Start developing V2
 1. Extract into a new directory; create a **new private GitHub repository** `autonomous-dev-v2`, not an overwrite of V1. Include `.github/`. Create it with a `main` default branch. Keep workflows disabled until configuration and budget are ready.
 2. Configure branch rules and Actions settings in `docs/AUTOMATION.md`. If your plan cannot enforce required protection, do not enable unattended writes.
-3. Add a dedicated externally capped `OPENAI_API_KEY` secret and variables `OPENAI_BASE_URL`, `OPENAI_MODEL`. No mandatory boolean flags or Tinker credentials. Configure GitHub Actions spending limits separately. Adding keys to an enabled schedule permits API calls.
+3. Add a dedicated externally capped `OPENAI_API_KEY` secret and variables `OPENAI_BASE_URL`, `OPENAI_MODEL`. Configure GitHub Actions spending limits separately. Adding keys to an enabled schedule permits API calls.
 4. Run CI; manually dispatch Autonomous development from `main`. Inspect the first PR, approve CI if GitHub asks, review and merge. The agent's first task is an offline deterministic policy classifier.
 5. Leave the four-hour schedule enabled only within your approved budget. To stop future model calls, disable both Autonomous development and Agent PR feedback; cancel running jobs separately.
 
