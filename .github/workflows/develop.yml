@@ -1,0 +1,140 @@
+name: Autonomous development
+on:
+  schedule:
+    - cron: '17 0,4,8,12,16,20 * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: autonomous-development
+  cancel-in-progress: false
+jobs:
+  propose:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      proceed: ${{ steps.gate.outputs.proceed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count=$(gh pr list --repo "$GITHUB_REPOSITORY" --state open --limit 1000 --json headRefName,isCrossRepository --jq '[.[] | select(.isCrossRepository == false and (.headRefName | startswith("agent/")))] | length')
+          if [ "$count" = 0 ]; then
+            echo 'proceed=true' >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$count open agent PR(s); skipping development."
+          fi
+      - name: Check API configuration (no API calls)
+        if: steps.gate.outputs.proceed == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+        run: |
+          for name in OPENAI_API_KEY OPENAI_BASE_URL OPENAI_MODEL; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Missing $name. Configure it in Settings > Secrets and variables > Actions."
+              exit 1
+            fi
+          done
+      - name: Build pinned OpenCode container (no API credentials)
+        if: steps.gate.outputs.proceed == 'true'
+        run: |
+          docker build -t autonomous-opencode:2.4.5 -f automation/Dockerfile.opencode automation
+          docker run --rm autonomous-opencode:2.4.5 opencode run --help
+      - name: Run OpenCode with shell and file tools
+        if: steps.gate.outputs.proceed == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          OPENAI_CONTEXT_TOKENS: ${{ vars.OPENAI_CONTEXT_TOKENS }}
+          OPENAI_OUTPUT_TOKENS: ${{ vars.OPENAI_OUTPUT_TOKENS }}
+        run: |
+          mkdir "$RUNNER_TEMP/work"
+          git archive HEAD | tar -x -C "$RUNNER_TEMP/work"
+          cd "$RUNNER_TEMP/work"
+          git init -q
+          git add .
+          git -c user.name=baseline -c user.email=baseline@example.invalid commit -qm baseline
+          WORKSPACE="$PWD" python -I "$GITHUB_WORKSPACE/automation/run_opencode.py"
+      - name: Export inert changes using trusted code
+        if: steps.gate.outputs.proceed == 'true'
+        run: |
+          WORKSPACE="$RUNNER_TEMP/work" python "$GITHUB_WORKSPACE/automation/export.py" "$RUNNER_TEMP/proposal.json"
+          python -c 'import json,sys; d=json.load(open(sys.argv[1])); print("Publishable paths:", *sorted(d), sep="\n"); sys.exit(0 if d else "No publishable changes: inspect OpenCode tool output and candidate status.")' "$RUNNER_TEMP/proposal.json"
+      - name: Collect agent PR notes (data only)
+        if: steps.gate.outputs.proceed == 'true'
+        run: python "$GITHUB_WORKSPACE/automation/pr_summary.py" collect "$RUNNER_TEMP/work" "$RUNNER_TEMP/pr-notes.json"
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.proceed == 'true'
+        with:
+          name: proposal
+          path: |
+            ${{ runner.temp }}/proposal.json
+            ${{ runner.temp }}/pr-notes.json
+          retention-days: 3
+  verify:
+    needs: propose
+    if: needs.propose.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: proposal
+          path: ${{ runner.temp }}
+      - name: Apply candidate as data
+        run: python automation/publish.py "$RUNNER_TEMP/proposal.json"
+      - name: Verify without API or write credentials
+        run: |
+          python -m unittest discover -s automation/tests -v
+          bash project/check.sh
+  publish:
+    needs: [propose, verify]
+    if: needs.propose.outputs.proceed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: proposal
+          path: ${{ runner.temp }}
+      - name: Apply as data; never execute candidate files
+        run: |
+          python automation/publish.py "$RUNNER_TEMP/proposal.json"
+      - name: Open PR
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          if [ "$(git ls-remote origin "refs/heads/$BASE" | cut -f1)" != "$GITHUB_SHA" ]; then echo "Default branch moved; discard stale proposal."; exit 1; fi
+          git add --all
+          if git diff --cached --quiet; then echo "::error::No publishable changes after applying proposal."; exit 1; fi
+          python automation/pr_summary.py build "$RUNNER_TEMP/pr-notes.json" "$RUNNER_TEMP/pr-body.md"
+          git config user.name 'autonomous-dev[bot]'
+          git config user.email 'autonomous-dev@users.noreply.github.com'
+          branch="agent/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          git switch -c "$branch"
+          git commit -m 'Agent: proposed development changes'
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE" --head "$branch" --title 'Agent development proposal' --body-file "$RUNNER_TEMP/pr-body.md"

@@ -1,0 +1,20 @@
+# Owner-operated PR feedback
+
+On an open same-repository automated PR (`agent/<run-id>-<attempt>`), post a new top-level comment in the **Conversation** tab starting with `@agent`:
+
+- `@agent add boundary tests for the selector` — revise the existing PR, test and reply.
+- `@agent ask why did you choose this representation?` — explain without publishing edits.
+- `@agent review` — review the current implementation without publishing edits.
+- `@agent test` — run tests and independently verify the unchanged PR head.
+- `@agent status` — inspect current progress and reply without publishing edits.
+- `@agent retry` — retry the latest actionable request or continue the PR objective.
+
+Only the personal repository owner's account (matched by immutable GitHub user ID) may invoke this workflow. Organization-owned repositories require a separately reviewed authorization policy. The command must be the first text in a newly created Conversation comment; edits, inline diff comments and submitted review bodies do not trigger it. The workflow must already be merged into the default branch. No new credentials or repository variables are needed. Each invocation uses the same externally capped development API key and normal Actions allowance. Send one request at a time and wait for its reply: GitHub concurrency permits only one pending run per group, so several rapid requests or scheduled triggers can replace a pending run. A skipped/failed/cancelled run may need a new comment. To stop all agent calls, disable **both** Autonomous development and Agent PR feedback in Actions, and cancel in-flight runs separately.
+
+## Maintainer handoff
+
+The feedback workflow uses a default-branch trusted checkout and an isolated PR-head baseline. `automation/pr_feedback.py` validates the event, owner and live PR metadata, bounds comment/diff context, and renders the reply. `automation/run_opencode.py` accepts a trusted feedback prompt path while keeping scheduled development unchanged. Existing PR notes use the shared `.agent-pr-summary.json` format. The current owner instruction is authoritative only within the approved development rules; old owner comments, PR content and diff are context, not permission to spend or bypass safeguards. A bounded recent history of owner comments and workflow-generated agent replies is included when available; prior replies are untrusted context. The reply summarizes the revision separately; it does not overwrite the original PR description.
+
+Propose, verify, publish and reply are distinct jobs. The PR checkout is never used to launch trusted host automation. The agent only receives a disposable checkout and dedicated development key, not GitHub write/training credentials. Candidate updates are exported as bounded text relative to the exact original PR head and processed with the existing inert-control-plane policy. Read-only commands discard source edits. `test` independently runs the existing project checks. Revision publication requires successful independent verification, an open same-repo PR on its original head, and a non-force push to the original branch. New commits can dismiss stale approvals; GitHub's usual PR CI approval behavior is unchanged. The reply is best effort after failures; a run cancelled before the reply job may not post a message. Logs are the source of truth. No automatic merge or paid experiment is authorized.
+
+Maintain these controls when changing workflow code. Test command parsing, owner authorization, same-repo checks, branch freshness, read-only behavior, note sanitization and GitHub shell syntax. Never interpolate untrusted comments into shell scripts. Changes to control-plane files must remain inert until reviewed and promoted by the owner. Provider hard limits remain essential: timeouts and workflow concurrency are not financial caps, and the agent container can access its own API key and network. Do not add training keys to this workflow. The initial patch is locally tested, but the live GitHub run must be verified by the owner.

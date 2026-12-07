@@ -1,0 +1,19 @@
+name: Paid experiment approval placeholder
+on:
+  workflow_dispatch:
+    inputs:
+      proposal:
+        description: 'Approved experiment identifier'
+        required: true
+        type: string
+permissions: {}
+jobs:
+  approval:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    environment: paid-research
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - run: |
+          echo 'Paid execution deliberately not implemented. Human approval alone does not enable spending.'
+          exit 1

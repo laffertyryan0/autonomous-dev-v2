@@ -1,0 +1,183 @@
+name: Agent PR feedback
+on:
+  issue_comment:
+    types: [created]
+permissions: {}
+concurrency:
+  group: ${{ (github.event.issue.pull_request && github.event.comment.user.type == 'User' && github.event.comment.user.id == github.event.repository.owner.id && startsWith(github.event.comment.body, '@agent')) && 'autonomous-development' || format('ignored-feedback-{0}', github.run_id) }}
+  cancel-in-progress: false
+jobs:
+  propose:
+    if: github.event.issue.pull_request && github.event.comment.user.type == 'User' && github.event.comment.user.id == github.event.repository.owner.id && startsWith(github.event.comment.body, '@agent')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: read
+    outputs:
+      accepted: ${{ steps.gate.outputs.accepted }}
+      number: ${{ steps.gate.outputs.number }}
+      branch: ${{ steps.gate.outputs.branch }}
+      head: ${{ steps.gate.outputs.head }}
+      mode: ${{ steps.gate.outputs.mode }}
+      changed: ${{ steps.export.outputs.changed }}
+      discarded: ${{ steps.export.outputs.discarded }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+      - id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python trusted/automation/pr_feedback.py gate "$GITHUB_EVENT_PATH" "$RUNNER_TEMP/feedback.txt"
+      - uses: actions/checkout@v4
+        if: steps.gate.outputs.accepted == 'true'
+        with:
+          ref: ${{ steps.gate.outputs.head }}
+          path: baseline
+          persist-credentials: false
+      - name: Build OpenCode from trusted automation
+        if: steps.gate.outputs.accepted == 'true'
+        run: |
+          python trusted/automation/pr_feedback.py check-tree baseline
+          docker build -t autonomous-opencode:2.4.5 -f trusted/automation/Dockerfile.opencode trusted/automation
+      - name: Run OpenCode on existing PR (disposable checkout)
+        if: steps.gate.outputs.accepted == 'true'
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
+          OPENAI_CONTEXT_TOKENS: ${{ vars.OPENAI_CONTEXT_TOKENS }}
+          OPENAI_OUTPUT_TOKENS: ${{ vars.OPENAI_OUTPUT_TOKENS }}
+        run: |
+          mkdir "$RUNNER_TEMP/work"
+          git -C baseline archive HEAD | tar -x -C "$RUNNER_TEMP/work"
+          git -C "$RUNNER_TEMP/work" init -q
+          git -C "$RUNNER_TEMP/work" add .
+          git -C "$RUNNER_TEMP/work" -c user.name=baseline -c user.email=baseline@example.invalid commit -qm baseline
+          WORKSPACE="$RUNNER_TEMP/work" AGENT_FEEDBACK_FILE="$RUNNER_TEMP/feedback.txt" python -I trusted/automation/run_opencode.py
+      - name: Collect notes and export incremental changes
+        id: export
+        if: steps.gate.outputs.accepted == 'true'
+        env:
+          MODE: ${{ steps.gate.outputs.mode }}
+          WORKSPACE: ${{ runner.temp }}/work
+        run: |
+          python trusted/automation/pr_summary.py collect "$WORKSPACE" "$RUNNER_TEMP/pr-notes.json"
+          python trusted/automation/pr_feedback.py export baseline "$RUNNER_TEMP/proposal.json"
+      - uses: actions/upload-artifact@v4
+        if: steps.gate.outputs.accepted == 'true'
+        with:
+          name: feedback-proposal
+          path: |
+            ${{ runner.temp }}/proposal.json
+            ${{ runner.temp }}/pr-notes.json
+          retention-days: 3
+  verify:
+    needs: propose
+    if: needs.propose.outputs.accepted == 'true' && (needs.propose.outputs.changed == 'true' || needs.propose.outputs.mode == 'test')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.propose.outputs.head }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: feedback-proposal
+          path: ${{ runner.temp }}/feedback-data
+      - name: Apply candidate as data
+        run: |
+          python trusted/automation/pr_feedback.py check-tree candidate
+          WORKSPACE="$GITHUB_WORKSPACE/candidate" python trusted/automation/publish.py "$RUNNER_TEMP/feedback-data/proposal.json"
+      - name: Verify with no API or write credentials
+        working-directory: candidate
+        run: |
+          python -m unittest discover -s automation/tests -v
+          bash project/check.sh
+  publish:
+    needs: [propose, verify]
+    if: needs.propose.outputs.changed == 'true' && needs.verify.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.propose.outputs.head }}
+          path: candidate
+      - uses: actions/download-artifact@v4
+        with:
+          name: feedback-proposal
+          path: ${{ runner.temp }}/feedback-data
+      - name: Apply validated data using trusted publisher
+        run: |
+          python trusted/automation/pr_feedback.py check-tree candidate
+          WORKSPACE="$GITHUB_WORKSPACE/candidate" python trusted/automation/publish.py "$RUNNER_TEMP/feedback-data/proposal.json"
+      - name: Commit and push only to the existing PR branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.propose.outputs.number }}
+          BRANCH: ${{ needs.propose.outputs.branch }}
+          HEAD_SHA: ${{ needs.propose.outputs.head }}
+          BASE: ${{ github.event.repository.default_branch }}
+        run: |
+          python trusted/automation/pr_feedback.py assert-current "$NUMBER" "$BRANCH" "$HEAD_SHA" "$BASE"
+          cd candidate
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git add --all
+          if git diff --cached --quiet; then echo 'No effective revision to publish'; exit 1; fi
+          git -c user.name='autonomous-dev[bot]' -c user.email='autonomous-dev@users.noreply.github.com' -c core.hooksPath=/dev/null commit -m 'Agent: address PR feedback'
+          git -c core.hooksPath=/dev/null push origin "HEAD:refs/heads/$BRANCH"
+  reply:
+    needs: [propose, verify, publish]
+    if: always() && needs.propose.outputs.accepted == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        if: needs.propose.result == 'success'
+        continue-on-error: true
+        with:
+          name: feedback-proposal
+          path: ${{ runner.temp }}/feedback-data
+      - name: Reply to the existing PR conversation
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ needs.propose.outputs.number }}
+          MODE: ${{ needs.propose.outputs.mode }}
+          CHANGED: ${{ needs.propose.outputs.changed }}
+          DISCARDED: ${{ needs.propose.outputs.discarded }}
+          PROPOSED: ${{ needs.propose.result }}
+          VERIFIED: ${{ needs.verify.result }}
+          PUBLISHED: ${{ needs.publish.result }}
+        run: |
+          python trusted/automation/pr_feedback.py reply "$RUNNER_TEMP/feedback-data/pr-notes.json" "$RUNNER_TEMP/reply.md"
+          gh pr comment "$NUMBER" --repo "$GITHUB_REPOSITORY" --body-file "$RUNNER_TEMP/reply.md"
