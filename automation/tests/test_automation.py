@@ -11,7 +11,7 @@ sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 import agent
 import export
 import publish
-from run_opencode import config, main as launch
+from run_opencode import AGENT_TIMEOUT_SECONDS, TIMEOUT_EXIT, config, main as launch
 
 
 class Controls(unittest.TestCase):
@@ -67,8 +67,33 @@ class Controls(unittest.TestCase):
         self.assertNotIn('GH_TOKEN', call.kwargs['env'])
         self.assertNotIn('TINKER_API_KEY', call.kwargs['env'])
         self.assertIn('readonly', ' '.join(cmd))
-        self.assertEqual(call.kwargs['timeout'], 900)
+        self.assertIsNone(call.kwargs['timeout'])
+        self.assertEqual(call.kwargs['timeout'], AGENT_TIMEOUT_SECONDS)
         self.assertEqual(run.call_args_list[1].args[0][:3], ['docker', 'rm', '-f'])
+
+    def test_timeout_stops_container_before_allowing_recovery(self):
+        (agent.ROOT / '.git').mkdir()
+        environment = {'WORKSPACE': str(agent.ROOT), 'OPENAI_API_KEY': 'dummy-key',
+                       'OPENAI_BASE_URL': 'https://example.com/v1', 'OPENAI_MODEL': 'provider/model',
+                       'AGENT_TIMEOUT_SECONDS': '19800'}
+        for cleanup_status, expected in [(0, TIMEOUT_EXIT), (1, 1)]:
+            with self.subTest(cleanup_status=cleanup_status), patch.dict(os.environ, environment, clear=True), patch('run_opencode.subprocess.run') as run:
+                run.side_effect = [subprocess.TimeoutExpired(['docker', 'run'], 19800),
+                                   subprocess.CompletedProcess(['docker', 'rm'], cleanup_status)]
+                self.assertEqual(launch(), expected)
+                self.assertEqual(run.call_args_list[0].kwargs['timeout'], 19800)
+                self.assertEqual(run.call_args_list[1].args[0][:3], ['docker', 'rm', '-f'])
+
+    def test_non_timeout_error_is_not_recoverable(self):
+        (agent.ROOT / '.git').mkdir()
+        environment = {'WORKSPACE': str(agent.ROOT), 'OPENAI_API_KEY': 'dummy-key',
+                       'OPENAI_BASE_URL': 'https://example.com/v1', 'OPENAI_MODEL': 'provider/model'}
+        with patch.dict(os.environ, environment, clear=True), patch('run_opencode.subprocess.run') as run:
+            run.side_effect = [subprocess.CalledProcessError(2, ['docker', 'run']),
+                               subprocess.CompletedProcess(['docker', 'rm'], 0)]
+            with self.assertRaises(subprocess.CalledProcessError):
+                launch()
+            self.assertEqual(run.call_count, 2)
 
     def test_active_and_inert(self):
         self.apply({'.github/workflows/dev.yml': 'danger', 'src/a.py': 'ok', 'automation/agent.py': 'proposal'})

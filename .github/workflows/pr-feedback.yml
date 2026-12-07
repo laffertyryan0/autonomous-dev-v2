@@ -10,7 +10,7 @@ jobs:
   propose:
     if: github.event.issue.pull_request && github.event.comment.user.type == 'User' && github.event.comment.user.id == github.event.repository.owner.id && startsWith(github.event.comment.body, '@agent')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 360
     permissions:
       contents: read
       pull-requests: read
@@ -45,6 +45,7 @@ jobs:
           python trusted/automation/pr_feedback.py check-tree baseline
           docker build -t autonomous-opencode:2.4.5 -f trusted/automation/Dockerfile.opencode trusted/automation
       - name: Run OpenCode on existing PR (disposable checkout)
+        id: agent
         if: steps.gate.outputs.accepted == 'true'
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -52,13 +53,34 @@ jobs:
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           OPENAI_CONTEXT_TOKENS: ${{ vars.OPENAI_CONTEXT_TOKENS }}
           OPENAI_OUTPUT_TOKENS: ${{ vars.OPENAI_OUTPUT_TOKENS }}
+          AGENT_TIMEOUT_SECONDS: ${{ vars.AGENT_TIMEOUT_SECONDS }}
         run: |
           mkdir "$RUNNER_TEMP/work"
           git -C baseline archive HEAD | tar -x -C "$RUNNER_TEMP/work"
           git -C "$RUNNER_TEMP/work" init -q
           git -C "$RUNNER_TEMP/work" add .
           git -C "$RUNNER_TEMP/work" -c user.name=baseline -c user.email=baseline@example.invalid commit -qm baseline
-          WORKSPACE="$RUNNER_TEMP/work" AGENT_FEEDBACK_FILE="$RUNNER_TEMP/feedback.txt" python -I trusted/automation/run_opencode.py
+          if WORKSPACE="$RUNNER_TEMP/work" AGENT_FEEDBACK_FILE="$RUNNER_TEMP/feedback.txt" python -I trusted/automation/run_opencode.py; then
+            exit 0
+          else
+            status=$?
+            if [ "$status" = 124 ]; then
+              echo "timed_out=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit "$status"
+          fi
+      - name: Recover incomplete text changes for manual inspection (never publish)
+        if: failure() && steps.agent.outputs.timed_out == 'true' && (steps.gate.outputs.mode == 'revise' || steps.gate.outputs.mode == 'retry')
+        run: |
+          WORKSPACE="$RUNNER_TEMP/work" python -c 'import sys; from pathlib import Path; sys.path.insert(0, "trusted/automation"); import export; export.export(Path(sys.argv[1]), Path("baseline").resolve())' "$RUNNER_TEMP/timeout-proposal.json"
+          echo "::notice::Incomplete changes saved for manual review only."
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.agent.outputs.timed_out == 'true' && (steps.gate.outputs.mode == 'revise' || steps.gate.outputs.mode == 'retry')
+        with:
+          name: timeout-recovery
+          path: ${{ runner.temp }}/timeout-proposal.json
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Collect notes and export incremental changes
         id: export
         if: steps.gate.outputs.accepted == 'true'
@@ -80,7 +102,7 @@ jobs:
     needs: propose
     if: needs.propose.outputs.accepted == 'true' && (needs.propose.outputs.changed == 'true' || needs.propose.outputs.mode == 'test')
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 360
     permissions:
       contents: read
     steps:

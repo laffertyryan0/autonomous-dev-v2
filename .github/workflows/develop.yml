@@ -11,7 +11,7 @@ jobs:
   propose:
     if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 360
     permissions:
       contents: read
       pull-requests: read
@@ -50,6 +50,7 @@ jobs:
           docker build -t autonomous-opencode:2.4.5 -f automation/Dockerfile.opencode automation
           docker run --rm autonomous-opencode:2.4.5 opencode run --help
       - name: Run OpenCode with shell and file tools
+        id: agent
         if: steps.gate.outputs.proceed == 'true'
         env:
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
@@ -57,6 +58,7 @@ jobs:
           OPENAI_MODEL: ${{ vars.OPENAI_MODEL }}
           OPENAI_CONTEXT_TOKENS: ${{ vars.OPENAI_CONTEXT_TOKENS }}
           OPENAI_OUTPUT_TOKENS: ${{ vars.OPENAI_OUTPUT_TOKENS }}
+          AGENT_TIMEOUT_SECONDS: ${{ vars.AGENT_TIMEOUT_SECONDS }}
         run: |
           mkdir "$RUNNER_TEMP/work"
           git archive HEAD | tar -x -C "$RUNNER_TEMP/work"
@@ -64,7 +66,27 @@ jobs:
           git init -q
           git add .
           git -c user.name=baseline -c user.email=baseline@example.invalid commit -qm baseline
-          WORKSPACE="$PWD" python -I "$GITHUB_WORKSPACE/automation/run_opencode.py"
+          if WORKSPACE="$PWD" python -I "$GITHUB_WORKSPACE/automation/run_opencode.py"; then
+            exit 0
+          else
+            status=$?
+            if [ "$status" = 124 ]; then
+              echo "timed_out=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit "$status"
+          fi
+      - name: Recover incomplete text changes for manual inspection (never publish)
+        if: failure() && steps.agent.outputs.timed_out == 'true'
+        run: |
+          WORKSPACE="$RUNNER_TEMP/work" python "$GITHUB_WORKSPACE/automation/export.py" "$RUNNER_TEMP/timeout-proposal.json"
+          echo "::notice::Incomplete changes saved for manual review only."
+      - uses: actions/upload-artifact@v4
+        if: failure() && steps.agent.outputs.timed_out == 'true'
+        with:
+          name: timeout-recovery
+          path: ${{ runner.temp }}/timeout-proposal.json
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Export inert changes using trusted code
         if: steps.gate.outputs.proceed == 'true'
         run: |
@@ -85,7 +107,7 @@ jobs:
     needs: propose
     if: needs.propose.outputs.proceed == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 360
     permissions:
       contents: read
     steps:
