@@ -3,8 +3,29 @@
 The supervised V1 control plane does not import or execute this package.
 The P1 policy module is an offline evaluator, not merge authority.
 The P2 proposal module defines immutable identity, not owner approval.
+The P2 approval module defines offline approval state and audit, not merge
+authority or durable storage.
 """
 
+from .approval import (
+    APPROVAL_VERSION,
+    ApprovalAction,
+    ApprovalRecord,
+    ApprovalStatus,
+    ApprovalValidationError,
+    AuditEvent,
+    OwnerPrincipal,
+    approve,
+    canonical_audit_event,
+    compute_audit_event_digest,
+    consume,
+    create_approval,
+    expire,
+    reject,
+    validate_owner,
+    verify_audit_chain,
+    verify_owner_binding,
+)
 from .policy import (
     POLICY_VERSION,
     Candidate,
@@ -36,29 +57,46 @@ from .proposal import (
 )
 
 __all__ = [
+    "APPROVAL_VERSION",
     "POLICY_VERSION",
     "PROPOSAL_VERSION",
     "ActionType",
+    "ApprovalAction",
+    "ApprovalRecord",
+    "ApprovalStatus",
+    "ApprovalValidationError",
+    "AuditEvent",
     "Candidate",
     "Change",
     "Decision",
     "OperatingMode",
+    "OwnerPrincipal",
     "Policy",
     "Proposal",
     "ProposalIdentity",
     "ProposalValidationError",
     "RiskResult",
     "VerificationEvidence",
+    "approve",
     "build_identity",
     "build_proposal",
+    "canonical_audit_event",
     "canonical_identity",
     "canonical_proposal",
     "classify",
+    "compute_audit_event_digest",
     "compute_change_digest",
     "compute_identity_digest",
     "compute_proposal_id",
+    "consume",
+    "create_approval",
+    "expire",
+    "reject",
     "validate_identity",
+    "validate_owner",
     "validate_proposal",
+    "verify_audit_chain",
     "verify_identity_binding",
+    "verify_owner_binding",
     "verify_proposal_binding",
 ]
