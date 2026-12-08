@@ -3,8 +3,27 @@
 The supervised V1 control plane does not import or execute this package.
 The P1 policy module is an offline evaluator, not merge authority.
 The P2 proposal module defines immutable identity, not owner approval.
+The P2 approval module adds exact-bound owner decisions and audit history;
+neither module is merge authority.
 """
 
+from .approval import (
+    APPROVAL_VERSION,
+    ApprovalAction,
+    ApprovalRecord,
+    ApprovalStatus,
+    ApprovalValidationError,
+    AuditEvent,
+    OwnerPrincipal,
+    approve,
+    compute_approval_id,
+    consume,
+    expire,
+    reject,
+    request_approval,
+    verify_approval_binding,
+    verify_audit_trail,
+)
 from .policy import (
     POLICY_VERSION,
     Candidate,
@@ -36,29 +55,44 @@ from .proposal import (
 )
 
 __all__ = [
+    "APPROVAL_VERSION",
     "POLICY_VERSION",
     "PROPOSAL_VERSION",
     "ActionType",
+    "ApprovalAction",
+    "ApprovalRecord",
+    "ApprovalStatus",
+    "ApprovalValidationError",
+    "AuditEvent",
     "Candidate",
     "Change",
     "Decision",
     "OperatingMode",
+    "OwnerPrincipal",
     "Policy",
     "Proposal",
     "ProposalIdentity",
     "ProposalValidationError",
     "RiskResult",
     "VerificationEvidence",
+    "approve",
     "build_identity",
     "build_proposal",
     "canonical_identity",
     "canonical_proposal",
     "classify",
+    "compute_approval_id",
     "compute_change_digest",
     "compute_identity_digest",
     "compute_proposal_id",
+    "consume",
+    "expire",
+    "reject",
+    "request_approval",
     "validate_identity",
     "validate_proposal",
+    "verify_approval_binding",
+    "verify_audit_trail",
     "verify_identity_binding",
     "verify_proposal_binding",
 ]
