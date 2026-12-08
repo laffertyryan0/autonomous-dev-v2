@@ -1,6 +1,6 @@
 # V2 design and trust boundaries
 
-Status: target architecture, not a deployed system. The V1 workflows are the supervised builder. Implement offline modules first, then submit owner-reviewed integration proposals. The owner remains the authority for budgets, privilege changes and activation.
+Status: target architecture, not a deployed system. The V1 workflows are the supervised builder. Implement local modules first (no live integrations; dependency and public-data downloads are allowed), then submit owner-reviewed integration proposals. The owner remains the authority for budgets, privilege changes and activation.
 
 ## Components and portability
 
@@ -30,6 +30,8 @@ For initial policy, default to narrow allowlists: small text-only edits of exist
 - Large changes, file deletion, rename, new binaries, executable-mode changes, symlinks, submodules, unusual paths, dependency updates, privileged integrations, major architecture changes and any unclassified changes.
 
 Normalize paths strictly; reject traversal, control characters and ambiguity. Use trusted diff metadata (files, bytes, additions, deletions, modes) with owner-controlled thresholds; avoid substring-based security decisions alone. Prefer false positives for manual review over false negatives. Content-level architectural changes cannot reliably be inferred solely from paths; initially allow only tightly scoped owner-defined routine categories, with protected invariants and trusted review. Changes to `src/autonomous_dev_v2/` are security-relevant for the V2 framework itself, even though they are ordinary candidate source in this supervised bootstrap. A future promotion must protect the live package/policy from autonomous editing. No directory classifier is sufficient by itself.
+
+These are future auto-merge risk classifications, not prohibitions on local development: installing and using open-source dependencies, public datasets and local experiments remains authorized within existing budgets. Dependency or control-plane changes still require owner review before automatic merge or activation.
 
 ## P2/P4/P5: exact-revision approvals and merge
 

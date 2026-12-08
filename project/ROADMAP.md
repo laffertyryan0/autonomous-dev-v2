@@ -1,6 +1,6 @@
 # V2 roadmap — use V1 to build V2
 
-Work in small independently tested PRs. Each stage must demonstrate its acceptance gate before live promotion. Tests and prototypes may progress without live secrets. Do not implement everything in one run. Maintain `project/STATE.md` and preserve portable APIs.
+Work in coherent, independently tested increments (usually small PRs). Small increments are a delivery mechanism, not an arbitrary cap on task complexity or research scale. Each stage must demonstrate its acceptance gate before live promotion. Never mark a stage complete until its substantive objective is achieved and verified; if blocked, explicitly document the blocker and retain the incomplete stage. Tests and prototypes may progress without live secrets. Do not implement everything in one run. Maintain `project/STATE.md` and preserve portable APIs.
 
 | Stage | Deliverable | Gate |
 |---|---|---|
@@ -18,9 +18,9 @@ Work in small independently tested PRs. Each stage must demonstrate its acceptan
 
 ## Sequencing
 - Start P1 now. P0 live validation may occur in parallel, but do not claim completion from the owner's previous V1 run.
-- P1–P4 are offline or dry-run by default. A classifier or positive AI review alone never enables a merge.
+- P1–P4 are offline or dry-run by default with respect to live integrations (no real GitHub, merge, provider or messaging calls). Local dependency installation, public dataset downloads and experiments remain authorized. A classifier or positive AI review alone never enables a merge.
 - P5 requires independently verified controls and explicit owner activation. Until then all PRs require human merge.
-- P7–P9 develop gateway code in `src/` with interfaces first. It may later be extracted into `autonomous-dev-gateway` with a versioned protocol; no separate live service yet.
+- P7–P9 develop gateway code in `src/` with explicit interfaces and a real, tested local core; fake transports are only for unauthorized live services. It may later be extracted into `autonomous-dev-gateway` with a versioned protocol; no separate live service yet.
 - At every stage keep security-sensitive changes inert until separately promoted. Paid research is a separate, later integration and remains disabled by default.
 
 See `docs/V2_DESIGN.md` for design boundaries and `docs/V2_ACCEPTANCE.md` for tests and release gates.
